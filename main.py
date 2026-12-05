@@ -1,76 +1,98 @@
-from fastapi import FastAPI
 
-app = FastAPI()
+from fastapi import FastAPI, HTTPException, Path, Query
+from pydantic import BaseModel, Field
+from typing import Optional
 
-# Base de datos simulada
-cargadores = [
-    {"id": 1, "Tesla": "TIPO B", "Estado": "Activo", "cantidad de cargadores": 5},
-    {"id": 2, "BYD": "TIPO C", "Estado": "fuera de servicio", "cantidad de cargadores": 0}
+app = FastAPI(
+    title="API PROYECTO E.V CHARGE",
+    description="Sistema de cargadores eléctricos en Bogota",
+    version="1.0"
+)
+
+# ========== MODELO DE CARRO ==========
+class Carro(BaseModel):
+    id: int = Field(gt=0, description="ID del carro, debe ser mayor a 0")
+    placa: str = Field(min_length=5, max_length=10, description="Placa del carro (ej: ABC-123)")
+    modelo: str = Field(min_length=1, max_length=50, description="Modelo del carro")
+    tipo_cargador: str = Field(min_length=1, description="Tipo de cargador (eléctrico, híbrido, gasolina, diésel)")
+    estado: str = Field(min_length=1, description="Estado del carro (cargando, descargando, disponible, mantenimiento)")
+    capacidad: float = Field(gt=0, description="Capacidad de carga en kilogramos")
+
+# Base de datos simulada de carros
+db_carros = [
+    {"id": 1, "placa": "SDF156", "modelo": "Renault Zoe", "tipo_cargador": "eléctrico", "estado": "cargando", "capacidad": 400},
+    {"id": 2, "placa": "RGH894", "modelo": "Tesla Model 3", "tipo_cargador": "eléctrico", "estado": "disponible", "capacidad": 500}
 ]
-carro = [
-    {"placa": "SDF156", "ID": "1001", "estado": "CARGANDO"},
-    {"placa": "RGH894", "ID": "1002", "estado": "LIBRE"}
-]
 
-usuarios = [
-    {"Nombre": "jhonsito", "ID": "12535633", "estado": "Activo"},
-    {"Nombre": "juanito", "ID": "1565262", "estado": "inactivo"}
-]
+contador_id = 3  # Para el próximo ID
 
-Notificaiones =[
-    {"ESTADO": "DISPONIBLE", "ID": "12535633", "AVISO": "no tiene notificaciones"},
-    {"ESTADO": "OCUPADO", "ID": "1565262", "estado": "tiene notificaciones"}
+# ========== ENDPOINTS DEL MÓDULO CARRO ==========
 
-]
+# 1. GET - Obtener todos los carros
+@app.get("/carros")
+def obtener_carros(
+    estado: Optional[str] = Query(None, description="Filtrar por estado"),
+    tipo: Optional[str] = Query(None, description="Filtrar por tipo de cargador")
+):
+    resultados = db_carros.copy()
+    
+    if estado:
+        resultados = [c for c in resultados if c["estado"].lower() == estado.lower()]
+    
+    if tipo:
+        resultados = [c for c in resultados if c["tipo_cargador"].lower() == tipo.lower()]
+    
+    return {
+        "total": len(resultados),
+        "carros": resultados,
+        "status": "success"
+    }
 
+# 2. GET - Obtener carro por ID
+@app.get("/carros/{id}")
+def obtener_carro_por_id(
+    id: int = Path(..., gt=0, description="ID del carro")
+):
+    for carro in db_carros:
+        if carro["id"] == id:
+            return {
+                "carro": carro,
+                "status": "success"
+            }
+    raise HTTPException(status_code=404, detail="Carro no encontrado")
 
+# 3. GET - Obtener carro por placa
+@app.get("/carros/placa/{placa}")
+def obtener_carro_por_placa(
+    placa: str = Path(..., min_length=5, max_length=10, description="Placa del carro")
+):
+    for carro in db_carros:
+        if carro["placa"].upper() == placa.upper():
+            return {
+                "carro": carro,
+                "status": "success"
+            }
+    raise HTTPException(status_code=404, detail=f"Carro con placa {placa} no encontrado")
 
-
-# --- RUTAS GET (Consultar) ---
-@app.get("/EMPRESA DE CARGADORES ELECTRICOS")
-def home():
-    return {"empresa": "EV CHARGE", "ESTADO": "Activo"}
-
-@app.get("/empleados")
-def listar_cargadores():
-    return {"lista_cargadores": cargadores}
-
-@app.get("/pedidos")
-def listar_pedidos():
-    return {"lista_carro": carro}
-
-@app.get("/usuarios")
-def ver_sucursales():
-    return {"lista_usuarios":usuarios}
-
-@app.get("/notificaciones")
-def crear_empleado():
-    return {"lista_notificaciones":Notificaiones}
-
-# --- RUTAS PUT  ---
-@app.post("/actualizacion de cargadores")
-def vender():
-    cargadores[0]["cantidad de cargadores"] -= 2
-    return {"mensaje": "Venta realizada", "inventario": cargadores}
-
-
-# --- RUTAS PUT  ---
-@app.put("/actualizar cargador")
-def actualizar():
-    cargadores[1]["cantidad de cargadores"] = 8
-    return {"mensaje": "Producto actualizado", "inventario": cargadores}
-@app.put("/actualizar")
-
-@app.put("/actualizar CARRO")
-def actualizar():
-    carro[1]["placa"] = "ABC123"
-    return {"mensaje": "Producto actualizado", "inventario": carro}
-@app.put("/actualizar")
-
-
-# --- RUTAS DELETE (Eliminar) ---
-@app.delete("/eliminar")
-def eliminar():
-    if len(usuarios) > 1:
-        usuarios.pop()
-        return {"mensaje": "Producto eliminado", "inventario": usuarios}
+# 4. POST - Crear nuevo carro
+@app.post("/carros", status_code=201)
+def crear_carro(carro: Carro):
+    global contador_id
+    
+    # Verificar que la placa no exista
+    for c in db_carros:
+        if c["placa"] == carro.placa:
+            raise HTTPException(status_code=400, detail="Ya existe un carro con esta placa")
+    
+    # Crear el nuevo carro con ID automático
+    nuevo_carro = carro.dict()
+    nuevo_carro["id"] = contador_id
+    contador_id += 1
+    
+    db_carros.append(nuevo_carro)
+    
+    return {
+        "mensaje": "Carro registrado exitosamente",
+        "carro": nuevo_carro,
+        "status": "success"
+    }
